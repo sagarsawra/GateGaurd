@@ -1,0 +1,15 @@
+node_modules/
+.npm-cache/
+.env*
+!.env.example
+dist/
+coverage/
+server/data/*
+!server/data/.gitkeep
+*.log
+*.jsonl
+.tmp*/
+.tmp-*.png
+.test-*/
+*.local
+.DS_Store

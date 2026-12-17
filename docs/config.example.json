@@ -1,0 +1,107 @@
+{
+  "settings": {
+    "intervalMs": 5000,
+    "healthTimeoutMs": 1200,
+    "timeoutMs": 3000,
+    "logFiles": 4
+  },
+  "breaker": {
+    "threshold": 3,
+    "cooldownMs": 10000
+  },
+  "rate": {
+    "enabled": true,
+    "algorithm": "token",
+    "by": "client",
+    "capacity": 30,
+    "refill": 5,
+    "limit": 60,
+    "windowMs": 60000
+  },
+  "upstreams": [
+    {
+      "id": "node-01",
+      "port": 4001,
+      "name": "node-01",
+      "enabled": true,
+      "pool": "Core"
+    },
+    {
+      "id": "node-02",
+      "port": 4002,
+      "name": "node-02",
+      "enabled": true,
+      "pool": "Core"
+    },
+    {
+      "id": "node-03",
+      "port": 4003,
+      "name": "node-03",
+      "enabled": true,
+      "pool": "Core"
+    }
+  ],
+  "routes": [
+    {
+      "id": "products",
+      "path": "/gateway/products",
+      "upstreamPath": "/api/products",
+      "enabled": true,
+      "pool": "Core",
+      "protected": false,
+      "rate": null,
+      "timeoutMs": null,
+      "methods": [
+        "GET",
+        "HEAD"
+      ]
+    },
+    {
+      "id": "orders",
+      "path": "/gateway/orders",
+      "upstreamPath": "/api/orders",
+      "enabled": true,
+      "pool": "Core",
+      "protected": false,
+      "rate": null,
+      "timeoutMs": null,
+      "methods": [
+        "GET",
+        "HEAD"
+      ]
+    },
+    {
+      "id": "users",
+      "path": "/gateway/users",
+      "upstreamPath": "/api/users",
+      "enabled": true,
+      "pool": "Core",
+      "protected": true,
+      "rate": null,
+      "timeoutMs": null,
+      "methods": [
+        "GET",
+        "HEAD"
+      ]
+    },
+    {
+      "id": "echo",
+      "path": "/gateway/echo",
+      "upstreamPath": "/api/echo",
+      "enabled": true,
+      "pool": "Core",
+      "protected": false,
+      "rate": null,
+      "timeoutMs": null,
+      "methods": [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "OPTIONS",
+        "HEAD"
+      ]
+    }
+  ]
+}

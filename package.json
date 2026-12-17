@@ -1,0 +1,21 @@
+{
+  "name": "gateguard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "client",
+    "server",
+    "mock-services"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.js",
+    "seed": "node scripts/seed.js",
+    "test": "node --test server/tests/*.test.js",
+    "build": "npm run build -w client",
+    "benchmark": "node scripts/benchmark.js"
+  }
+}
