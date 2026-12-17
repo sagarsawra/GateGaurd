@@ -1,4 +1,33 @@
 {
+  "cache": {
+    "enabled": false,
+    "maxEntries": 1000,
+    "maxBytes": 52428800,
+    "maxResponseBytes": 1048576,
+    "ttlMs": 60000,
+    "coalescing": true,
+    "maxPending": 64,
+    "maxWaiters": 100,
+    "vary": [
+      "accept",
+      "accept-encoding",
+      "accept-language"
+    ]
+  },
+  "connections": {
+    "keepAlive": true,
+    "maxSockets": 64,
+    "maxTotalSockets": 192,
+    "maxFreeSockets": 8,
+    "timeoutMs": 4000
+  },
+  "balancers": [
+    {
+      "pool": "Core",
+      "strategy": "ROUND_ROBIN",
+      "virtualNodes": 100
+    }
+  ],
   "settings": {
     "intervalMs": 5000,
     "healthTimeoutMs": 1200,
@@ -24,21 +53,24 @@
       "port": 4001,
       "name": "node-01",
       "enabled": true,
-      "pool": "Core"
+      "pool": "Core",
+      "weight": 1
     },
     {
       "id": "node-02",
       "port": 4002,
       "name": "node-02",
       "enabled": true,
-      "pool": "Core"
+      "pool": "Core",
+      "weight": 1
     },
     {
       "id": "node-03",
       "port": 4003,
       "name": "node-03",
       "enabled": true,
-      "pool": "Core"
+      "pool": "Core",
+      "weight": 1
     }
   ],
   "routes": [

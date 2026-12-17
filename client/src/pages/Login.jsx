@@ -58,7 +58,7 @@ export default function Login({ onLogin }) {
     <section className="brand-side">
       <div className="brand"><img src="/mark.svg" alt=""/>GateGuard</div>
       <Topology/>
-      <div className="system-label"><i className="dot"/> Local workspace <span>v1.0</span></div>
+      <div className="system-label"><i className="dot"/> Local workspace <span>v2.0</span></div>
     </section>
     <section className="form-side">
       <form onSubmit={submit} className="stack">

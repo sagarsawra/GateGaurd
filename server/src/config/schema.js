@@ -1,4 +1,8 @@
 import { choice, fields, integer, requireCondition } from '../utils/validate.js'
+import { cacheDefaults, validateCache, validatePolicy } from './cache.js'
+import { validateBalancers } from './balancers.js'
+import { RouteTrie } from '../algorithms/RouteTrie.js'
+import { connectionDefaults, validateConnections } from '../services/connections.js'
 
 export const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']
 export const destinations = ['/api/products', '/api/orders', '/api/users', '/api/echo']
@@ -6,11 +10,14 @@ export const defaultRate = { enabled: true, algorithm: 'token', by: 'client',
   capacity: 30, refill: 5, limit: 60, windowMs: 60000 }
 export function defaults(ports) {
   return {
+    cache: structuredClone(cacheDefaults),
+    connections: { ...connectionDefaults },
+    balancers: [{ pool: 'Core', strategy: 'ROUND_ROBIN', virtualNodes: 100 }],
     settings: { intervalMs: 5000, healthTimeoutMs: 1200, timeoutMs: 3000, logFiles: 4 },
     breaker: { threshold: 3, cooldownMs: 10000 },
     rate: { ...defaultRate },
     upstreams: ports.map((port, i) => ({ id: 'node-0' + (i + 1), port, name: 'node-0' + (i + 1),
-      enabled: true, pool: 'Core' })),
+      enabled: true, pool: 'Core', weight: 1 })),
     routes: destinations.map(path => ({
       id: path.slice(5), path: '/gateway/' + path.slice(5), upstreamPath: path,
       enabled: true, pool: 'Core', protected: path === '/api/users', rate: null, timeoutMs: null,
@@ -40,7 +47,11 @@ function common(item) {
 }
 
 export function validateConfig(config, ports) {
-  fields(config, ['routes', 'upstreams', 'rate', 'settings', 'breaker'])
+  fields(config, ['routes', 'upstreams', 'rate', 'settings', 'breaker', 'cache', 'balancers', 'connections'])
+  if (config.connections === undefined) config.connections = { ...connectionDefaults }
+  validateConnections(config.connections)
+  if (config.cache === undefined) config.cache = structuredClone(cacheDefaults)
+  validateCache(config.cache)
   const { settings, breaker, routes, upstreams, rate } = config
   fields(settings, ['intervalMs', 'healthTimeoutMs', 'timeoutMs', 'logFiles'])
   integer(settings.intervalMs, 500, 60000, 'Check interval')
@@ -53,7 +64,9 @@ export function validateConfig(config, ports) {
   validateRate(rate)
   requireCondition(Array.isArray(upstreams) && upstreams.length <= ports.length, 'Invalid server list')
   for (const item of upstreams) {
-    fields(item, ['id', 'name', 'pool', 'port', 'enabled'])
+    fields(item, ['id', 'name', 'pool', 'port', 'enabled', 'weight'])
+    if (item.weight === undefined) item.weight = 1
+    integer(item.weight, 1, 1000, 'Server weight')
     common(item)
     requireCondition(typeof item.name === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$/.test(item.name),
       'Use a simple server name (letters, numbers, hyphens or underscores)')
@@ -62,12 +75,12 @@ export function validateConfig(config, ports) {
   unique(upstreams, 'port')
   unique(upstreams, 'name')
   unique(upstreams, 'id')
+  validateBalancers(config)
   requireCondition(Array.isArray(routes) && routes.length <= 64, 'At most 64 routes')
   for (const item of routes) {
-    fields(item, ['id', 'path', 'upstreamPath', 'pool', 'methods', 'protected', 'enabled', 'timeoutMs', 'rate'])
+    fields(item, ['id', 'path', 'upstreamPath', 'pool', 'methods', 'protected', 'enabled', 'timeoutMs', 'rate', 'cache'])
+    validatePolicy(item)
     common(item)
-    requireCondition(typeof item.path === 'string' && /^\/gateway(?:\/[\w-]+)+$/.test(item.path) &&
-      item.path.length <= 128, 'Use /gateway/ followed by simple path segments')
     choice(item.upstreamPath, destinations, 'destination')
     choice(item.protected, [true, false], 'authentication flag')
     requireCondition(Array.isArray(item.methods) && item.methods.length > 0 &&
@@ -78,4 +91,5 @@ export function validateConfig(config, ports) {
   }
   unique(routes, 'id')
   unique(routes, 'path')
+  new RouteTrie(routes)
 }

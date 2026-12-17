@@ -4,9 +4,14 @@ import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import assert from 'node:assert/strict'
-import { root, dataDir, clientPort } from '../server/src/config/env.js'
+import { root, dataDir, clientPort, gatewayPort } from '../server/src/config/env.js'
+import { credentials } from '../server/src/storage/seed.js'
+import { startMocks } from '../mock-services/src/app.js'
+import { startGateway } from '../server/src/index.js'
 
-const logins = JSON.parse(await readFile(join(dataDir, 'demo.local'), 'utf8'))
+const isolated = process.argv.includes('--isolated')
+const dir = isolated ? await mkdtemp(join(root,'.test-browser-')) : dataDir
+let gateway, mocks, vite, logins
 const profile = await mkdtemp(join(root, '.tmp-browser-'))
 const chrome = process.env.CHROME_PATH || (process.platform === 'win32'
   ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : 'google-chrome')
@@ -37,7 +42,7 @@ async function evaluate(expression) {
 }
 async function wait(expression, label = 'element') {
   for (let i = 0; i < 100; i++) {
-    if (await evaluate('Boolean(' + expression + ')')) return
+    if (await evaluate('Promise.resolve(' + expression + ').then(Boolean)')) return
     await sleep(120)
   }
   throw new Error('Timed out waiting for ' + label + '. Page begins with ' +
@@ -72,6 +77,14 @@ async function mobile(enabled) {
   assert.equal(await evaluate('document.body.scrollWidth <= window.innerWidth'), true)
 }
 try {
+  if (isolated) {
+    const { createServer } = await import('vite')
+    mocks = await startMocks([0,0,0],(await credentials(dir)).mock)
+    gateway = await startGateway(gatewayPort,{ dir, ports:mocks.ports })
+    vite = await createServer({ configFile:join(root,'client/vite.config.js'), cacheDir:join(dir,'vite') })
+    await vite.listen()
+  }
+  logins = JSON.parse(await readFile(join(dir, 'demo.local'), 'utf8'))
   let port
   for (let i = 0; i < 100 && !port; i++) {
     if (launchError) throw launchError
@@ -123,9 +136,59 @@ try {
   await click('dialog button[aria-label=Close]')
   await navigate('/')
   await screen('traffic')
+  await navigate('/cache')
+  if (isolated) {
+    await click('.content form input[type=checkbox]')
+    await click('.content form button.primary')
+    await wait('document.querySelector(".title .badge")?.innerText==="Enabled"','global cache enable')
+    await evaluate('document.querySelectorAll(".content form")[1].querySelector("input").click()')
+    await evaluate('document.querySelectorAll(".content form")[1].requestSubmit()')
+    await wait('fetch("/api/config").then(r=>r.json()).then(c=>c.routes[0].cache?.enabled)', 'route cache enable')
+    const probe = () => evaluate('[...document.querySelectorAll("button")].find(b=>b.innerText==="Test public GET").click()')
+    await probe()
+    await text('200 · MISS')
+    await probe()
+    await text('200 · HIT')
+    await wait('document.querySelector("tbody tr")','cache metadata')
+  }
+  await screen('cache')
+  await mobile(true)
+  await screen('cache-mobile')
+  await mobile(false)
+  await navigate('/balancing')
+  if (isolated) {
+    await click('input[value=WEIGHTED_ROUND_ROBIN]')
+    await click('.content form button.primary')
+    await text('Weighted Round Robin active')
+  }
+  await mobile(true)
+  await mobile(false)
+  await click('button[aria-label="Switch theme"]')
+  await screen('balancing')
+  await click('button[aria-label="Switch theme"]')
+  await navigate('/lab')
+  if (isolated) {
+    await click('.content button.primary')
+    await wait('document.querySelector(".title .badge")?.innerText==="running"', 'benchmark start')
+    await click('.content form button[type=button]')
+    await text('cancelled')
+    await click('.content button.primary')
+    await text('Warm cache')
+    await text('Throughput / s')
+    await screen('lab')
+    console.log('Verified cache decisions, strategy change, benchmark cancellation and completion')
+  }
+  await mobile(true)
+  await screen('lab-mobile')
+  await mobile(false)
+  await navigate('/')
   await click('button[aria-label="Sign out"]')
   await login('viewer')
-  assert.equal(await evaluate('document.querySelectorAll("nav a").length'), 7)
+  assert.equal(await evaluate('document.querySelectorAll("nav a").length'), 10)
+  for (const path of ['/cache','/balancing','/lab']) {
+    await navigate(path)
+    assert.equal(await evaluate('document.querySelectorAll(".content form button.primary").length'), 0)
+  }
   await navigate('/routes')
   assert.equal(await evaluate('document.querySelectorAll(".content button").length'), 0)
   assert.deepEqual(errors, [])
@@ -136,5 +199,9 @@ try {
   socket?.close()
   await sleep(650)
   if (browser.exitCode === null) browser.kill()
+  await gateway?.close()
+  await vite?.close()
+  await mocks?.close()
+  if (isolated) await rm(dir,{recursive:true,force:true,maxRetries:5})
   await rm(profile, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 })
 }

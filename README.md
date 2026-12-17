@@ -1,6 +1,14 @@
-# GateGuard
+# GateGuard 2.0
 
-GateGuard is a local HTTP reverse proxy with a React console for experimenting with traffic limits, routing and failure recovery. It gives several services a shared point for access policy and telemetry. Every request in the charts passes through the gateway, including playground and simulator traffic.
+GateGuard is a local HTTP reverse proxy with a React console for experimenting with traffic limits, routing, caching and failure recovery. The overview records gateway traffic including playground and simulator calls. Performance Lab runs separate HTTP fixtures and algorithm experiments.
+
+## Performance engineering
+
+* [Cache management](http://localhost:5173/cache) lets admins enable the global cache, opt in a public route, and press **Test public GET** twice to see a miss followed by a hit. Caching starts off. [Cache safety and invalidation](docs/CACHING.md) explains the restrictions.
+* [Load balancing](http://localhost:5173/balancing) switches a pool between Round Robin, smooth weighted scheduling, Least Connections and Consistent Hashing. Change server weights, virtual node counts or socket limits without a restart. See [strategies](docs/LOAD_BALANCING.md) and [trie routing](docs/ROUTING.md).
+* [Performance lab](http://localhost:5173/lab) compares seven scenarios on isolated fixtures. Select a scenario, run the benchmark and export the results. See the [fresh baseline](docs/PHASE2_BASELINE.md), [architecture and methodology](docs/PERFORMANCE.md), [measured results](docs/BENCHMARK_RESULTS.md) and [interview guide](docs/INTERVIEW_GUIDE.md).
+
+Existing JSON loads with default weights of 1, Round Robin, caching disabled and bounded HTTP keep-alive. Defaults are materialized on the next saved edit. The original benchmark and its historical measurements remain available.
 
 ## Quick start
 
@@ -49,7 +57,8 @@ flowchart LR
   S -->|Loopback HTTP| G
   M --> C[(Local JSON)]
   C --> G
-  G --> P[Round Robin pool]
+  G --> K[Cache and pending reads]
+  K --> P[Pool strategy and HTTP agent]
   P --> A[Mock 1]
   P --> B[Mock 2]
   P --> D[Mock 3]
@@ -67,7 +76,9 @@ flowchart TD
   A --> L{Rate limit}
   L -->|Rejected| E[429 and Retry-After]
   L -->|Accepted or disabled| B[Read bounded body]
-  B --> P{Eligible upstream}
+  B --> C{Reusable representation}
+  C -->|Hit or shared| O
+  C -->|Miss or bypass| P{Eligible upstream}
   P -->|None| N[503 unavailable]
   P -->|Selected| H[Forward once over HTTP]
   H --> F[Update circuit and connection counters]
@@ -122,7 +133,12 @@ Optional secrets must be distinct strings of 32–256 letters, digits, periods, 
 | `npm test` | Deterministic algorithm tests and isolated local HTTP tests |
 | `npm run build` | Production frontend assets in `client/dist` |
 | `npm run benchmark` | Independent loopback benchmark on ephemeral ports |
+| `npm run benchmark:all` | All seven paired comparisons, including 10 to 10,000 synthetic routes |
+| `npm run benchmark:cache` and `npm run benchmark:coalescing` | Warm reads and concurrent cold misses |
+| `npm run benchmark:balancers` | Weight, active request and hash remapping comparisons |
+| `npm run benchmark:routing` and `npm run benchmark:connections` | Trie and socket reuse measurements |
 | `node scripts/browser-check.js` | Optional Chrome smoke test against a running, default local stack |
+| `node scripts/browser-check.js --isolated` | Extended Chrome check including writes in temporary fixtures. Stop the normal stack first or select unused client and gateway ports |
 
 For a short technical demo, send a playground request, run 100 requests with five workers, filter the logs for 429, then simulate HTTP 500 on one upstream. Compare its green health check with its open circuit. Recover the upstream, wait for cooldown and send more requests to close the circuit. The [testing guide](docs/TESTING.md) includes reproducible steps and local measurements.
 

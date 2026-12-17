@@ -1,6 +1,6 @@
 {
   "name": "gateguard",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,6 +16,12 @@
     "seed": "node scripts/seed.js",
     "test": "node --test server/tests/*.test.js",
     "build": "npm run build -w client",
-    "benchmark": "node scripts/benchmark.js"
+    "benchmark": "node scripts/benchmark.js",
+    "benchmark:cache": "node scripts/compare.js cache",
+    "benchmark:balancers": "node scripts/compare.js balancers",
+    "benchmark:routing": "node scripts/compare.js routing",
+    "benchmark:connections": "node scripts/compare.js connections",
+    "benchmark:coalescing": "node scripts/compare.js coalescing",
+    "benchmark:all": "node scripts/compare.js all"
   }
 }

@@ -135,6 +135,20 @@ tbody tr:hover { background:var(--soft) }
 .badge { display:inline-flex; align-items:center; border-radius:5px; padding:3px 8px; font-size:11px; font-weight:600; background:color-mix(in srgb,currentColor 10%,transparent) }
 .method { font-size:12px; color:var(--accent) }
 .mobile,.backdrop { display:none }
+.save-notice { position:fixed; right:20px; bottom:20px; z-index:15; padding:12px 20px; background:var(--panel);
+  color:var(--green); border:1px solid var(--line); border-radius:10px; box-shadow:0 4px 20px #0003 }
+.strategy { padding:16px; border:1px solid var(--line); border-radius:10px; cursor:pointer }
+.strategy.selected { border-color:var(--primary); background:#6366f10d }
+.strategy input { width:16px; min-height:16px; margin:0; accent-color:var(--primary) }
+.field select,.title>.row,.filters>* { max-width:100% }
+.field { grid-template-columns:minmax(0,1fr) }
+.chart .recharts-default-legend { font-size:12px }
+.stats .stat strong { font-size:clamp(20px,2vw,27px) }
+@media(max-height:850px) {
+  .sidebar .brand { min-height:55px }
+  nav a { padding-block:7px }
+  .group { padding-block:12px 5px }
+}
 @media(min-width:901px) {
   .compact { --rail:70px }
   .compact nav span,.compact .group,.compact .profile>div,.compact .brand span { display:none }

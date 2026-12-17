@@ -1,14 +1,15 @@
 import { performance } from 'node:perf_hooks'
 import { host } from '../config/env.js'
 import { CircuitBreaker } from '../algorithms/CircuitBreaker.js'
-import { RoundRobinBalancer } from '../algorithms/RoundRobinBalancer.js'
+import { BalancerManager } from './balancers.js'
 import { choice, integer, requireCondition } from '../utils/validate.js'
 
 function address(port) { return 'http://' + host + ':' + port }
 
 export class Pool {
   nodes = new Map()
-  balancer = new RoundRobinBalancer()
+  balancer = new BalancerManager()
+  sequence = 0
   pending = new Set()
   shutdown = new AbortController()
 
@@ -17,22 +18,38 @@ export class Pool {
     this.secret = secret
   }
 
-  sync({ upstreams, settings, breaker }) {
+  sync({ upstreams, settings, breaker, balancers }) {
     const next = new Map()
     for (const item of upstreams) {
       let node = this.nodes.get(item.id)
       if (!node || item.port !== node.port) {
         node = { active: 0, requests: 0, responses: 0, totalMs: 0, mode: 'normal', until: 0,
           health: { healthy: false, status: null, latency: null, failures: 0, checked: null, success: null } }
-        node.circuit = new CircuitBreaker(breaker, transition =>
-          this.event({ type: 'circuit', upstream: node.name, ...transition }))
+        Object.assign(node, { failed: 0, completed: 0, lastSelection: 0 })
+        node.circuit = new CircuitBreaker(breaker, transition => {
+          if (this.nodes.get(node.id) !== node || this.shutdown.signal.aborted) return
+          this.event({ type: 'circuit', upstream: node.name, ...transition })
+          if (transition.state === 'OPEN') {
+            clearTimeout(node.recovery)
+            const recheck = () => {
+              if (node.circuit.retryAt > Date.now()) {
+                node.recovery = setTimeout(recheck, node.circuit.retryAt - Date.now() + 1)
+                return
+              }
+              node.circuit.eligible()
+              this.balancer.update(node)
+            }
+            node.recovery = setTimeout(recheck, node.circuit.settings.cooldownMs + 1)
+          }
+        })
       }
       Object.assign(node, item)
       node.circuit.settings = breaker
       next.set(item.id, node)
     }
+    for (const node of this.nodes.values()) if (next.get(node.id) !== node) clearTimeout(node.recovery)
     this.nodes = next
-    this.balancer.retain(new Set(upstreams.map(s => s.pool)))
+    this.balancer.sync(next, balancers)
     if (this.settings?.intervalMs !== settings.intervalMs) {
       clearInterval(this.timer)
       this.timer = setInterval(() => this.checkAll(), settings.intervalMs)
@@ -71,25 +88,33 @@ export class Pool {
     node.health = { status, healthy, checked, latency: Math.round(performance.now() - start),
       failures: healthy ? 0 : previous.failures + 1, success: healthy ? checked : previous.success }
     if (!this.shutdown.signal.aborted && previous.healthy !== healthy) {
+      if (this.nodes.get(node.id) === node) this.balancer.update(node)
       this.event({ type: 'health', upstream: node.name, healthy })
     }
   }
 
-  select(pool) {
-    const members = [...this.nodes.values()].filter(s => s.pool === pool)
-    const node = this.balancer.select(pool, members, s => s.enabled && s.health.healthy && s.circuit.eligible())
+  select(pool, key) {
+    const node = this.balancer.select(pool, key)
     if (!node) return null
     const release = node.circuit.acquire()
     const start = performance.now()
     node.active++
     node.requests++
-    return { name: node.name, port: node.port, complete(outcome) {
+    node.lastSelection = ++this.sequence
+    this.balancer.update(node)
+    let completed = false
+    return { name: node.name, port: node.port, complete: outcome => {
+      if (completed) return
+      completed = true
       node.active--
+      node.completed++
+      if (outcome === false) node.failed++
       if (outcome !== null) {
         node.responses++
         node.totalMs += performance.now() - start
       }
       release(outcome)
+      if (this.nodes.get(node.id) === node) this.balancer.update(node)
     } }
   }
 
@@ -99,6 +124,7 @@ export class Pool {
       circuit.eligible()
       if (until && Date.now() >= until) node.mode = 'normal'
       return { id, name, pool, enabled, address: address(port), port, health, requests, active,
+        weight: node.weight, completed: node.completed, failed: node.failed, lastSelection: node.lastSelection,
         avgMs: node.responses ? node.totalMs / node.responses : 0, mode: node.mode,
         state: circuit.state, failures: circuit.failures, retryAt: circuit.retryAt, probing: circuit.probing }
     })
@@ -124,6 +150,7 @@ export class Pool {
 
   async close() {
     clearInterval(this.timer)
+    for (const node of this.nodes.values()) clearTimeout(node.recovery)
     this.shutdown.abort()
     await Promise.all(this.pending)
   }

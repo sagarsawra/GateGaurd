@@ -1,5 +1,5 @@
-import http from 'node:http'
 import { host } from '../config/env.js'
+import { mark } from '../middleware/cacheMiddleware.js'
 
 const privateHeaders = new Set([
   'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection',
@@ -15,12 +15,14 @@ function filterHeaders(headers) {
 }
 
 // The destination is selected from validated configuration. Never parse a client URL here.
-export function forward(req, res, target, path, timeout, onResult) {
+export function forward(req, res, target, path, timeout, onResult, { cache, connections }) {
+  const { candidate, ticket } = res.locals
   const headers = filterHeaders(req.headers)
   delete headers['content-length']
   if (req.body || req.headers['content-length']) headers['content-length'] = req.body?.length || 0
-  const upstream = http.request({ host, port: target.port, method: req.method, path, headers, agent: false })
+  const upstream = connections.request({ host, port: target.port, method: req.method, path, headers })
   let finished = false
+  let capture, status
   const timer = setTimeout(() => fail(504, 'upstream_timeout'), timeout)
 
   function finish(outcome, category) {
@@ -28,7 +30,10 @@ export function forward(req, res, target, path, timeout, onResult) {
     finished = true
     clearTimeout(timer)
     res.off('close', abort)
-    onResult(outcome, category)
+    ticket?.signal.removeEventListener('abort', abort)
+    const value = capture?.(outcome)
+    ticket?.finish(value)
+    onResult(outcome, category, status)
     return true
   }
   function abort() {
@@ -40,8 +45,10 @@ export function forward(req, res, target, path, timeout, onResult) {
     if (res.headersSent) res.destroy()
     else if (!res.destroyed) res.status(status).json({ error })
   }
-  res.once('close', abort)
+  if (ticket) ticket.signal.addEventListener('abort', abort, { once: true })
+  else res.once('close', abort)
   upstream.on('error', () => fail(502, 'upstream_connection'))
+  upstream.setTimeout(timeout, () => fail(504, 'upstream_timeout'))
   upstream.on('upgrade', (response, socket) => {
     socket.destroy()
     fail(502, 'upgrade_denied')
@@ -56,7 +63,20 @@ export function forward(req, res, target, path, timeout, onResult) {
     response.on('error', () => fail(502, 'upstream_response'))
     response.once('aborted', () => fail(502, 'upstream_response'))
     response.once('end', () => finish(code < 500, code >= 500 ? 'upstream_5xx' : undefined))
-    res.writeHead(code, filterHeaders(response.headers))
+    status = code
+    if (candidate) {
+      capture = cache.capture(candidate, response)
+      if (!capture) {
+        ticket?.finish(null)
+        if (res.destroyed) return abort()
+        if (ticket) res.once('close', abort)
+        mark(res, 'BYPASS')
+      }
+    }
+    if (res.destroyed) return response.resume()
+    const outgoing = filterHeaders(response.headers)
+    if (req.method === 'GET' && response.headers['x-mock-server']) outgoing['cache-control'] = 'no-store'
+    res.writeHead(code, outgoing)
     response.pipe(res)
   })
   upstream.end(req.body)

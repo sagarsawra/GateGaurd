@@ -57,7 +57,7 @@ export class Metrics {
   }
 }
 
-export function observer(metrics, requests, secret) {
+export function observer(metrics, requests, secret, cache) {
   return (req, res) => {
     const start = performance.now()
     const id = randomUUID()
@@ -71,11 +71,13 @@ export function observer(metrics, requests, secret) {
       const status = res.writableFinished ? res.statusCode : 499
       // Use the matched route template. Query values and arbitrary path tails can contain secrets.
       const entry = { id, timestamp: new Date().toISOString(), method: req.method,
+        cache: res.locals.cacheStatus || 'BYPASS',
         path: route?.path || '/gateway/[unmatched]', status,
         latency: +(performance.now() - start).toFixed(2), upstream: upstream || null,
         decision: decision || 'bypassed', error: category || (status >= 400 ? 'http_' + status : null),
         client: createHmac('sha256', secret).update(client || req.socket.remoteAddress || '').digest('hex').slice(0, 12) }
       metrics.record(entry)
+      cache.record(entry.cache, entry.latency)
       requests.add(entry)
     }
     res.once('finish', record)

@@ -1,4 +1,5 @@
 import express from 'express'
+import { performanceRoutes } from './performance.js'
 import { randomUUID } from 'node:crypto'
 import { fields, requireCondition } from '../utils/validate.js'
 import { defaults, destinations, methods } from '../config/schema.js'
@@ -37,6 +38,8 @@ export function management(runtime) {
   async function save(res, section, change, status = 200) {
     const result = await config.update(change)
     runtime.revision++
+    runtime.cache.sync(config.value)
+    runtime.connections.sync(config.value)
     runtime.refreshLimits()
     await Promise.all([pool.sync(config.value), requests.retain(config.value.settings.logFiles),
       runtime.events.retain(config.value.settings.logFiles)])
@@ -44,6 +47,7 @@ export function management(runtime) {
     res.status(status).json(result ?? { ok: true })
   }
 
+  performanceRoutes(router, runtime, save)
   for (const section of ['routes', 'upstreams']) {
     const base = '/' + section
     router.get(base, (req, res) => res.json(config.value[section]))

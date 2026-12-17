@@ -4,9 +4,12 @@ import cors from 'cors'
 import { dataDir, mockPorts, origins } from './config/env.js'
 import { defaults, validateConfig } from './config/schema.js'
 import { openConfig } from './storage/files.js'
-import { journal } from './storage/journal.js'
+import { journal, Ring } from './storage/journal.js'
+import { Lab } from './benchmarks/lab.js'
 import { credentials, seedUsers } from './storage/seed.js'
 import { createAuth } from './services/auth.js'
+import { CacheService } from './services/cacheService.js'
+import { Connections } from './services/connections.js'
 import { Pool } from './services/pool.js'
 import { liveStream, Metrics, observer } from './services/metrics.js'
 import { Simulator } from './services/simulator.js'
@@ -29,16 +32,29 @@ export async function createGateway({ dir = dataDir, ports = mockPorts } = {}) {
   const pool = new Pool(event, secrets.mock)
   await pool.sync(config.value)
   const simulator = new Simulator(config, secrets.jwt)
+  const cache = new CacheService(config.value)
+  const connections = new Connections(config.value)
+  const history = new Ring(60)
+  const lab = new Lab()
+  let last = cache.stats()
+  const sampling = setInterval(() => {
+    const stats = cache.stats()
+    history.push({ time: Date.now(), hits: stats.hits - last.hits, misses: stats.misses - last.misses,
+      bytes: stats.bytes, memory: 100 * stats.bytes / config.value.cache.maxBytes })
+    last = stats
+  }, 1000)
   function snapshot() {
     const nodes = pool.snapshot()
     return { metrics: metrics.summary(), series: metrics.series(), nodes,
+      performance: { cache: cache.stats(), connections: connections.stats(), history: history.list().reverse() },
+      benchmark: lab.status,
       events: events.list().filter(e => e.type === 'circuit').slice(0, 30),
       recent: requests.list().slice(0, 6), revision: runtime.revision, simulator: simulator.status(),
       dropped: requests.dropped + events.dropped }
   }
   const stream = liveStream(snapshot)
   const runtime = { config, ports, auth, pool, requests, events, event, metrics, snapshot, stream, simulator,
-    observe: observer(metrics, requests, secrets.jwt), revision: 0 }
+    cache, connections, history, lab, observe: observer(metrics, requests, secrets.jwt, cache), revision: 0 }
 
   const app = express()
   app.disable('x-powered-by')
@@ -68,7 +84,11 @@ export async function createGateway({ dir = dataDir, ports = mockPorts } = {}) {
     app, runtime,
     async close() {
       clearInterval(maintenance)
+      clearInterval(sampling)
+      await lab.stop()
       stream.close()
+      cache.close()
+      connections.close()
       await simulator.stop()
       await config.flush()
       await pool.close()

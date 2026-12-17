@@ -10,6 +10,7 @@ server/data/*
 *.jsonl
 .tmp*/
 .tmp-*.png
+.tmp-*.json
 .test-*/
 *.local
 .DS_Store

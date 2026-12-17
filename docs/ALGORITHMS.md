@@ -1,5 +1,7 @@
 # Algorithms
 
+For Phase 2 see [cache and request coalescing](CACHING.md), [balancing and heap operations](LOAD_BALANCING.md) and [segment trie](ROUTING.md).
+
 The classes in `server/src/algorithms` have no Express dependency. Unit tests inject a millisecond clock and advance it without sleeping.
 
 ## Scope and identity
@@ -48,10 +50,11 @@ Let K be the number of tracked clients in a rule, L its window limit, R the conf
 | Token admission | Expected amortized O(1) including pruning | O(K) |
 | Sliding admission | Expected amortized O(1), up to O(L) for a single queue cleanup | O(K × L) |
 | Idle pruning | O(expired + 1), worst case O(K) | O(1) auxiliary |
-| Current route filter and specificity sort | O(R log R) worst case, bounded path lengths | O(R) |
-| Pool filtering and selection | O(S) | O(P) cursor state and O(S) temporary member list |
+| Original route filter and specificity sort, retained as benchmark reference | O(R log R) worst case, bounded path lengths | O(R) |
+| Literal-only trie search | O(path length) expected | O(1) auxiliary excluding string slices and result |
+| Round Robin selection with cached membership | O(S) | O(P) cursor state and O(S) member references |
 | Breaker check or completion | O(1) | O(1) per upstream |
 | Latency snapshot | O(N log N) with N ≤ 5,000 | O(N) |
 | Log filter and export | O(N) bounded records, plus output size | O(N) plus output |
 
-Small route and pool limits favor readable scans. A larger system could use a prefix tree, fixed memory histograms and a searchable log store.
+The trie replaces full route scans. Larger deployments could explore fixed-memory histograms and a searchable log store.

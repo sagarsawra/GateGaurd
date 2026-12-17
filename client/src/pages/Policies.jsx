@@ -113,7 +113,7 @@ function GatewaySettings() {
 export function Settings() {
   const { config, admin, theme, setTheme, mutate, report } = useWorkspace()
   return <>
-    <Title title="Settings" info="GateGuard 1.0 · Local single-process API gateway"/>
+    <Title title="Settings" info="GateGuard 2.0 · Local single-process API gateway"/>
     <Panel title="Gateway configuration"><div className="pad"><GatewaySettings key={JSON.stringify(config.settings)}/></div></Panel>
     <Panel title="Default rate limit" action={<Link to="/limits">All rules</Link>}>
       <div className="pad"><RateEditor key={JSON.stringify(config.rate)}/></div>

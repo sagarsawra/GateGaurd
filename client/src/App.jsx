@@ -11,6 +11,10 @@ import { RouteList, Upstreams } from './pages/Routing.jsx'
 import { RateLimits, Circuits, Settings } from './pages/Policies.jsx'
 import RequestLogs from './pages/RequestLogs.jsx'
 import { Playground, Simulator } from './pages/Tools.jsx'
+import { Layers, Network, FlaskConical } from 'lucide-react'
+import Cache from './pages/Cache.jsx'
+import Balancing from './pages/Balancing.jsx'
+import Lab from './pages/Lab.jsx'
 
 const pages = [
   ['/', 'Overview', LayoutDashboard, Overview, 'Monitor'],
@@ -19,6 +23,9 @@ const pages = [
   ['/upstreams', 'Upstreams', Server, Upstreams],
   ['/limits', 'Rate limiting', Gauge, RateLimits],
   ['/circuits', 'Circuit breakers', ShieldAlert, Circuits],
+  ['/cache', 'Cache management', Layers, Cache, 'Performance'],
+  ['/balancing', 'Load balancing', Network, Balancing],
+  ['/lab', 'Performance lab', FlaskConical, Lab],
   ['/playground', 'API playground', Play, Playground, 'Developer', true],
   ['/simulator', 'Traffic simulator', Zap, Simulator, null, true],
   ['/settings', 'Settings', Gear, Settings, 'System']
@@ -47,6 +54,12 @@ function Dashboard({ user, theme, setTheme, signOut }) {
   const [live, setLive] = useState(null)
   const [online, setOnline] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 3000)
+    return () => clearTimeout(timer)
+  }, [notice])
   const [collapsed, setCollapsed] = useState(false)
   const [open, setOpen] = useState(false)
   const { pathname } = useLocation()
@@ -61,6 +74,7 @@ function Dashboard({ user, theme, setTheme, signOut }) {
   async function mutate(path, method, data) {
     const result = await api(path, method, data)
     await refresh()
+    if (method === 'PUT') setNotice('Configuration saved')
     return result
   }
   useEffect(() => {
@@ -82,7 +96,7 @@ function Dashboard({ user, theme, setTheme, signOut }) {
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
   }, [])
-  const context = { config, live, admin, mutate, theme, setTheme, report: e => setError(e.message) }
+  const context = { config, live, admin, mutate, refresh, theme, setTheme, report: e => setError(e.message) }
   return <Workspace.Provider value={context}>
     <div className={'shell' + (collapsed ? ' compact' : '') + (open ? ' open' : '')}>
       {open && <button className="backdrop" aria-label="Close navigation" onClick={() => setOpen(false)}/>}
@@ -110,6 +124,7 @@ function Dashboard({ user, theme, setTheme, signOut }) {
           </div>
         </header>
         <main className="content stack">
+          {notice && <div role="status" className="save-notice">{notice}</div>}
           {error && <div role="alert" className="spread">{error}<IconButton label="Dismiss" icon={X} onClick={() => setError('')}/></div>}
           {!!live?.dropped && <div role="alert">{live.dropped} log entries could not be written to disk.</div>}
           {config && live ? <Routes>{visible.map(([path, , , Page]) => <Route key={path} path={path} element={<Page/>}/>)}

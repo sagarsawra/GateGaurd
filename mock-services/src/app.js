@@ -3,7 +3,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { listen, closeServer } from '../../server/src/utils/http.js'
 
-export function createMock(name, secret) {
+export function createMock(name, secret, onRequest = () => {}) {
   const app = express()
   app.disable('x-powered-by')
   let mode = 'normal'
@@ -28,6 +28,7 @@ export function createMock(name, secret) {
     res.json({ server: name, mode, until, delayMs })
   })
   app.use(async (req, res, next) => {
+    if (req.path.startsWith('/api/')) onRequest(name)
     if (until && Date.now() >= until) { mode = 'normal'; until = 0 }
     if (mode === 'offline') return res.status(503).json({ server: name, error: 'Unavailable' })
     if (mode === 'delay') {
@@ -50,7 +51,10 @@ export function createMock(name, secret) {
     orders: [{ id: 1, product: 2, quantity: 3 }]
   }
   for (const [resource, items] of Object.entries(resources)) {
-    app.get('/api/' + resource, (req, res) => res.json({ server: name, query: req.query, items }))
+    app.get('/api/' + resource, (req, res) => {
+      if (resource !== 'users') res.set('Cache-Control', 'public')
+      res.json({ server: name, query: req.query, items })
+    })
   }
   app.all(/^\/api\/echo(?:\/.*)?$/, express.json({ limit: '256kb', strict: false }), (req, res) => {
     res.json({ server: name, method: req.method, path: req.path, query: req.query,
@@ -63,9 +67,11 @@ export function createMock(name, secret) {
 
 export async function startMocks(ports, secret) {
   const servers = []
+  const counts = {}
+  const count = name => { counts[name] = (counts[name] || 0) + 1 }
   const close = () => Promise.all(servers.map(closeServer))
   try {
-    for (const [i, port] of ports.entries()) servers.push(await listen(createMock('node-0' + (i + 1), secret), port))
-    return { ports: servers.map(server => server.address().port), close }
+    for (const [i, port] of ports.entries()) servers.push(await listen(createMock('node-0' + (i + 1), secret, count), port))
+    return { ports: servers.map(server => server.address().port), close, counts }
   } catch (error) { await close(); throw error }
 }

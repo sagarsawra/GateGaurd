@@ -1,5 +1,7 @@
 # HTTP API
 
+The [Phase 2 endpoints](PERFORMANCE.md#management-api) extend this reference with cache, load balancer, connection and benchmark operations. [Routing](ROUTING.md) describes named parameters and terminal wildcards in configured patterns. Clients still send concrete path segments.
+
 Base URL is `http://localhost:5000`. Vite proxies the same paths on port 5173. Both services bind only to 127.0.0.1. Use one hostname consistently for your browser session.
 
 ## Sessions

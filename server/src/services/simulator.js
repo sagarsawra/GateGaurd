@@ -34,7 +34,8 @@ export class Simulator {
       durations: [], successful: 0, failed: 0, blocked: 0, distribution: Object.create(null) }
     this.controller = new AbortController()
     const { signal } = this.controller
-    const url = 'http://' + host + ':' + this.port + route.path
+    const path = route.path.replace(/:[\w]+|\*/g, 'example')
+    const url = 'http://' + host + ':' + this.port + path
     const authorization = 'Bearer ' + clientToken(this.secret, 'simulator')
     let issued = 0
     const worker = async () => {

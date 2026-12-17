@@ -34,6 +34,7 @@ function Editor({ initial, section, close }) {
   return <Dialog title={title} close={close}><SaveForm save={save} cancel={close}>
     {route ? <>
       <Field label="Gateway path"><input required maxLength={128} {...bind('path')}/></Field>
+      <small>Use a literal path, a named segment like /:id or a terminal /* wildcard. Captures pass to the upstream.</small>
       <Field label="Upstream path"><select {...bind('upstreamPath')}>{config.destinations.map(d => <option key={d}>{d}</option>)}</select></Field>
       <div className="row">{config.methods.map(method =>
         <Toggle key={method} checked={item.methods.includes(method)} label={method} onChange={on =>
@@ -86,7 +87,7 @@ export function Upstreams() {
   const available = config.ports.find(p => !config.upstreams.some(n => n.port === p))
   const total = live.nodes.reduce((sum, n) => sum + n.requests, 0)
   return <>
-    <Title title="Upstreams" info="Round Robin distributes requests among eligible servers in each pool.">
+    <Title title="Upstreams" info="Each pool uses its selected load balancing strategy.">
       {admin && <button className="primary" disabled={!available}
         onClick={() => edit({ enabled: true, name: '', pool: 'Core', port: available })}><Plus size={16}/>Add upstream</button>}
     </Title>

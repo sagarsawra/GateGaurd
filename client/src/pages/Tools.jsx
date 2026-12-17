@@ -41,6 +41,7 @@ export function Playground() {
   const [result, show] = useState()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [values, setValues] = useState({})
   const sendBody = !['GET', 'HEAD', 'OPTIONS'].includes(method)
   async function send(e) {
     e.preventDefault()
@@ -54,7 +55,9 @@ export function Playground() {
         throw new Error('Use only the permitted headers listed below.')
       if (sendBody) JSON.parse(body)
       const start = performance.now()
-      const response = await fetch(route.path + (params ? '?' + params : ''), { method, redirect: 'error', cache: 'no-store',
+      const path = route.path.split('/').map(part => part === '*' || part.startsWith(':') ? values[part] || 'example' : part).join('/')
+      if (!/^\/gateway(?:\/[\w-]+)+$/.test(path)) throw new Error('Use simple path segments')
+      const response = await fetch(path + (params ? '?' + params : ''), { method, redirect: 'error', cache: 'no-store',
         headers: { ...extra, 'X-GateGuard': 'dashboard', 'Content-Type': 'application/json' },
         body: sendBody ? body : undefined })
       let text = await response.text()
@@ -70,6 +73,10 @@ export function Playground() {
     {!route ? <Empty>Enable a gateway route first</Empty> : <div className="columns">
       <Panel title="Request"><form className="pad stack" onSubmit={send}>
         {picker}
+        {route.path.split('/').filter(part => part === '*' || part.startsWith(':')).map(part =>
+          <Field label={'Path value for '+part} key={part}><input value={values[part] || ''} placeholder="example"
+            pattern={part === '*' ? '[a-zA-Z0-9_\\-]+(/[a-zA-Z0-9_\\-]+)*' : '[a-zA-Z0-9_\\-]+'}
+            onChange={e => setValues({...values,[part]:e.target.value})}/></Field>)}
         <ObjectEditor label="Query parameters · JSON" value={query} change={setQuery} rows={3}/>
         <ObjectEditor label="Headers · JSON" value={headers} change={setHeaders} rows={3}/>
         <small>Allowed headers include Accept, Accept-Language and X-Demo-Trace.</small>
